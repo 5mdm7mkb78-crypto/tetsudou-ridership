@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>名鉄 駅別乗降客数推移（R1〜R6）</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Meiryo',sans-serif;background:#f5f5f0;color:#1a1a1a;font-size:14px}
+h1{font-size:18px;font-weight:500;padding:1rem 1.25rem;background:#fff;border-bottom:1px solid #e0e0e0}
+.app{max-width:960px;margin:0 auto;padding:1rem}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:1.25rem}
+.search-wrap{position:relative;flex:1;min-width:180px}
+.search-wrap svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#888;pointer-events:none}
+input[type=text]{width:100%;padding:7px 10px 7px 32px;border:1px solid #ccc;border-radius:6px;font-size:13px;background:#fff}
+input[type=text]:focus{outline:none;border-color:#185FA5}
+select{padding:7px 10px;border:1px solid #ccc;border-radius:6px;font-size:13px;background:#fff;cursor:pointer}
+select:focus{outline:none;border-color:#185FA5}
+.chart-section{background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:1rem 1.25rem;margin-bottom:1rem}
+.chart-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem}
+.chart-title{font-size:13px;font-weight:500}
+.chart-actions{display:flex;gap:8px}
+button{padding:4px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:12px;cursor:pointer}
+button:hover{background:#f0f0f0}
+button:disabled{opacity:.4;cursor:not-allowed}
+.dl-btn{color:#185FA5;border-color:#185FA5}
+.dl-btn:hover:not(:disabled){background:#e8f0fb}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px;font-size:11px;color:#666}
+.legend span{display:flex;align-items:center;gap:4px}
+.legend-dot{width:9px;height:9px;border-radius:2px;flex-shrink:0}
+.station-list{border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;background:#fff}
+.station-row{display:grid;grid-template-columns:1fr 68px 68px 68px 68px 68px 68px;align-items:center;padding:7px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;cursor:pointer;transition:background .1s}
+.station-row:last-child{border-bottom:none}
+.station-row:hover{background:#f8f8f8}
+.station-row.selected{background:#e8f0fb}
+.station-row.header{background:#f5f5f5;font-size:10px;color:#888;cursor:default;font-weight:500}
+.station-row.header:hover{background:#f5f5f5}
+.station-name{font-weight:500;font-size:12px}
+.station-line{margin-top:2px}
+.line-badge{display:inline-block;background:#e8f0fb;color:#185FA5;font-size:9px;padding:1px 5px;border-radius:3px;margin:1px 2px 1px 0}
+.num{text-align:right}
+.bar-wrap{height:5px;background:#eee;border-radius:3px;margin-top:3px}
+.bar{height:5px;border-radius:3px;background:#185FA5}
+.no-results{padding:2rem;text-align:center;color:#888;font-size:13px}
+.pagination{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:#666;justify-content:center}
+.hint{font-size:11px;color:#999;margin-bottom:.75rem}
+@media(max-width:600px){
+  .station-row{grid-template-columns:1fr 52px 52px 52px 52px 52px 52px;font-size:11px;padding:6px 8px}
+  h1{font-size:15px}
+}
+</style>
+</head>
+<body>
+<h1>名鉄 駅別乗降客数推移（令和元年度〜令和6年度）</h1>
+<div class="app">
+
+<div class="controls">
+  <div class="search-wrap">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input type="text" id="search" placeholder="駅名で検索...">
+  </div>
+  <select id="lineFilter"><option value="">全路線</option></select>
+  <select id="sortBy">
+    <option value="order">路線・駅順</option>
+    <option value="r6">R6利用者数（多い順）</option>
+    <option value="name">駅名（五十音順）</option>
+  </select>
+</div>
+
+<div class="chart-section">
+  <div class="chart-header">
+    <div class="chart-title">選択駅の乗降客数推移（最大8駅）</div>
+    <div class="chart-actions">
+      <button class="dl-btn" id="dlBtn" onclick="downloadCSV()" disabled>CSV ダウンロード</button>
+      <button onclick="clearSelection()">選択をクリア</button>
+    </div>
+  </div>
+  <div class="legend" id="legendBox"></div>
+  <div style="position:relative;width:100%;height:260px">
+    <canvas id="compChart"></canvas>
+  </div>
+</div>
+
+<p class="hint">※ 複数路線が乗り入れる駅は各路線のフィルターで表示されます。路線・駅順は路線図の駅番号順です。R2はコロナ禍の影響が顕著です。</p>
+
+<div class="station-list">
+  <div class="station-row header">
+    <div>駅名 / 路線</div>
+    <div class="num">R1</div><div class="num">R2</div><div class="num">R3</div>
+    <div class="num">R4</div><div class="num">R5</div><div class="num">R6</div>
+  </div>
+  <div id="stationList"></div>
+</div>
+<div class="pagination">
+  <button id="prevBtn" onclick="changePage(-1)">← 前へ</button>
+  <span id="pageInfo"></span>
+  <button id="nextBtn" onclick="changePage(1)">次へ →</button>
+</div>
+
+</div><!-- .app -->
+
+<script>
+const RAW=[
+{name:'伊奈',lines:['名古屋本線'],o:102,r1:3354,r2:2591,r3:2783,r4:2984,r5:3180,r6:3127},
+{name:'小田渕',lines:['名古屋本線'],o:103,r1:546,r2:403,r3:477,r4:520,r5:531,r6:537},
+{name:'国府',lines:['名古屋本線','豊川線'],o:104,r1:10321,r2:7795,r3:8386,r4:9034,r5:9607,r6:9668},
+{name:'御油',lines:['名古屋本線'],o:105,r1:633,r2:493,r3:543,r4:568,r5:632,r6:634},
+{name:'名電赤坂',lines:['名古屋本線'],o:106,r1:1065,r2:876,r3:912,r4:991,r5:1060,r6:1079},
+{name:'名電長沢',lines:['名古屋本線'],o:107,r1:678,r2:563,r3:577,r4:565,r5:562,r6:556},
+{name:'本宿',lines:['名古屋本線'],o:108,r1:6435,r2:4593,r3:5527,r4:5784,r5:5886,r6:5733},
+{name:'名電山中',lines:['名古屋本線'],o:109,r1:914,r2:753,r3:743,r4:776,r5:829,r6:803},
+{name:'藤川',lines:['名古屋本線'],o:110,r1:6576,r2:5109,r3:5461,r4:5460,r5:5406,r6:5152},
+{name:'美合',lines:['名古屋本線'],o:111,r1:7441,r2:5671,r3:5992,r4:6415,r5:6772,r6:6832},
+{name:'男川',lines:['名古屋本線'],o:112,r1:4546,r2:3786,r3:4051,r4:4247,r5:4403,r6:4501},
+{name:'東岡崎',lines:['名古屋本線'],o:113,r1:39249,r2:29454,r3:31175,r4:33508,r5:35057,r6:34749},
+{name:'岡崎公園前',lines:['名古屋本線'],o:114,r1:4970,r2:3770,r3:4039,r4:4597,r5:4970,r6:4980},
+{name:'矢作橋',lines:['名古屋本線'],o:115,r1:7068,r2:5583,r3:5802,r4:6087,r5:6507,r6:6519},
+{name:'宇頭',lines:['名古屋本線'],o:116,r1:3454,r2:2696,r3:2902,r4:3071,r5:3160,r6:3291},
+{name:'新安城',lines:['名古屋本線','西尾線'],o:117,r1:24413,r2:18233,r3:18529,r4:19685,r5:21561,r6:22150},
+{name:'牛田',lines:['名古屋本線'],o:118,r1:4300,r2:3399,r3:3641,r4:3877,r5:4086,r6:3889},
+{name:'知立',lines:['名古屋本線','三河線'],o:119,r1:33768,r2:24859,r3:26658,r4:28591,r5:29951,r6:29576},
+{name:'一ツ木',lines:['名古屋本線'],o:120,r1:3762,r2:2969,r3:3190,r4:3272,r5:3544,r6:3661},
+{name:'富士松',lines:['名古屋本線'],o:121,r1:3478,r2:2779,r3:2948,r4:3120,r5:3316,r6:3345},
+{name:'豊明',lines:['名古屋本線'],o:122,r1:5144,r2:4088,r3:4368,r4:4622,r5:4667,r6:4678},
+{name:'前後',lines:['名古屋本線'],o:123,r1:21465,r2:16501,r3:17364,r4:18314,r5:19249,r6:19257},
+{name:'中京競馬場前',lines:['名古屋本線'],o:124,r1:9750,r2:7207,r3:7559,r4:8279,r5:8374,r6:8638},
+{name:'有松',lines:['名古屋本線'],o:125,r1:14999,r2:12200,r3:12716,r4:14196,r5:14642,r6:14673},
+{name:'左京山',lines:['名古屋本線'],o:126,r1:4753,r2:3953,r3:4087,r4:4405,r5:4633,r6:4879},
+{name:'鳴海',lines:['名古屋本線'],o:127,r1:19299,r2:15467,r3:15687,r4:16680,r5:17334,r6:17399},
+{name:'本星崎',lines:['名古屋本線'],o:128,r1:4446,r2:3758,r3:3741,r4:3940,r5:4067,r6:4045},
+{name:'本笠寺',lines:['名古屋本線'],o:129,r1:4707,r2:4031,r3:4205,r4:4582,r5:4827,r6:4727},
+{name:'桜',lines:['名古屋本線'],o:130,r1:4077,r2:3621,r3:3720,r4:3859,r5:4048,r6:4146},
+{name:'呼続',lines:['名古屋本線'],o:131,r1:2428,r2:2005,r3:2169,r4:2402,r5:2446,r6:2437},
+{name:'堀田',lines:['名古屋本線'],o:132,r1:14441,r2:11385,r3:11199,r4:11571,r5:11941,r6:12049},
+{name:'神宮前',lines:['名古屋本線','常滑線'],o:133,r1:33766,r2:26170,r3:28030,r4:30214,r5:31289,r6:32703},
+{name:'金山',lines:['名古屋本線'],o:134,r1:172387,r2:126747,r3:139941,r4:153073,r5:162483,r6:166051},
+{name:'山王',lines:['名古屋本線'],o:135,r1:7261,r2:6026,r3:6493,r4:7172,r5:7665,r6:8116},
+{name:'名鉄名古屋',lines:['名古屋本線'],o:136,r1:301998,r2:209318,r3:227395,r4:255163,r5:272061,r6:278919},
+{name:'栄生',lines:['名古屋本線'],o:137,r1:13664,r2:11507,r3:11969,r4:12953,r5:13716,r6:14173},
+{name:'東枇杷島',lines:['名古屋本線'],o:138,r1:5815,r2:5517,r3:5381,r4:5678,r5:5931,r6:6171},
+{name:'西枇杷島',lines:['名古屋本線'],o:139,r1:709,r2:493,r3:536,r4:562,r5:604,r6:641},
+{name:'二ツ杁',lines:['名古屋本線'],o:140,r1:3265,r2:2663,r3:2790,r4:2967,r5:3197,r6:3340},
+{name:'新川橋',lines:['名古屋本線'],o:141,r1:828,r2:725,r3:790,r4:821,r5:832,r6:843},
+{name:'須ケ口',lines:['名古屋本線','津島線'],o:142,r1:7544,r2:6149,r3:6540,r4:6929,r5:7146,r6:7220},
+{name:'丸ノ内',lines:['名古屋本線'],o:143,r1:1148,r2:956,r3:990,r4:1050,r5:1122,r6:1163},
+{name:'新清洲',lines:['名古屋本線'],o:144,r1:8331,r2:6702,r3:6970,r4:7422,r5:7574,r6:7601},
+{name:'大里',lines:['名古屋本線'],o:145,r1:3881,r2:3158,r3:3379,r4:3593,r5:3650,r6:3621},
+{name:'奥田',lines:['名古屋本線'],o:146,r1:2456,r2:2132,r3:2279,r4:2390,r5:2292,r6:2447},
+{name:'国府宮',lines:['名古屋本線'],o:147,r1:22767,r2:17653,r3:18418,r4:19438,r5:19779,r6:20189},
+{name:'島氏永',lines:['名古屋本線'],o:148,r1:2008,r2:1740,r3:1874,r4:1918,r5:2012,r6:2046},
+{name:'妙興寺',lines:['名古屋本線'],o:149,r1:2891,r2:2410,r3:2677,r4:2897,r5:3062,r6:3245},
+{name:'名鉄一宮',lines:['名古屋本線','尾西線'],o:150,r1:35867,r2:27760,r3:29196,r4:30989,r5:32317,r6:31058},
+{name:'今伊勢',lines:['名古屋本線'],o:151,r1:3643,r2:3034,r3:3155,r4:3340,r5:3524,r6:3607},
+{name:'石刀',lines:['名古屋本線'],o:152,r1:3012,r2:2445,r3:2566,r4:2723,r5:2843,r6:2833},
+{name:'新木曽川',lines:['名古屋本線'],o:153,r1:6411,r2:5137,r3:5353,r4:5680,r5:5832,r6:5859},
+{name:'黒田',lines:['名古屋本線'],o:154,r1:2287,r2:1837,r3:1975,r4:2035,r5:2087,r6:2114},
+{name:'木曽川堤',lines:['名古屋本線'],o:155,r1:720,r2:601,r3:648,r4:701,r5:743,r6:757},
+{name:'笠松',lines:['名古屋本線','竹鼻線'],o:156,r1:8726,r2:6484,r3:7046,r4:7962,r5:8428,r6:8690},
+{name:'岐南',lines:['名古屋本線'],o:157,r1:2018,r2:1641,r3:1901,r4:2089,r5:2174,r6:2270},
+{name:'茶所',lines:['名古屋本線'],o:158,r1:635,r2:514,r3:553,r4:613,r5:620,r6:656},
+{name:'加納',lines:['名古屋本線'],o:159,r1:506,r2:414,r3:410,r4:386,r5:403,r6:457},
+{name:'名鉄岐阜',lines:['名古屋本線','各務原線'],o:160,r1:35345,r2:25887,r3:27724,r4:30058,r5:31056,r6:30103},
+{name:'八幡（停留場）',lines:['豊川線'],o:201,r1:2239,r2:1893,r3:2151,r4:2409,r5:3575,r6:3237},
+{name:'諏訪町（停留場）',lines:['豊川線'],o:202,r1:4649,r2:3657,r3:3916,r4:4109,r5:4208,r6:4125},
+{name:'稲荷口（停留場）',lines:['豊川線'],o:203,r1:1045,r2:870,r3:915,r4:964,r5:1065,r6:1071},
+{name:'豊川稲荷（停留場）',lines:['豊川線'],o:204,r1:5270,r2:3809,r3:4244,r4:4600,r5:5025,r6:4901},
+{name:'北安城',lines:['西尾線'],o:301,r1:1498,r2:1274,r3:1342,r4:1443,r5:1508,r6:1504},
+{name:'南安城',lines:['西尾線'],o:302,r1:5115,r2:4132,r3:4425,r4:4805,r5:5211,r6:5239},
+{name:'碧海古井',lines:['西尾線'],o:303,r1:1260,r2:979,r3:1067,r4:1123,r5:1207,r6:1192},
+{name:'堀内公園',lines:['西尾線'],o:304,r1:520,r2:391,r3:337,r4:344,r5:373,r6:410},
+{name:'桜井',lines:['西尾線'],o:305,r1:5114,r2:4109,r3:4433,r4:4718,r5:5083,r6:5134},
+{name:'南桜井',lines:['西尾線'],o:306,r1:6391,r2:4613,r3:4278,r4:4274,r5:4980,r6:4301},
+{name:'米津',lines:['西尾線'],o:307,r1:1964,r2:1500,r3:1635,r4:1845,r5:1976,r6:1934},
+{name:'桜町前',lines:['西尾線'],o:308,r1:3613,r2:3034,r3:3279,r4:3488,r5:3694,r6:3716},
+{name:'西尾口',lines:['西尾線'],o:309,r1:615,r2:450,r3:474,r4:494,r5:539,r6:519},
+{name:'西尾',lines:['西尾線'],o:310,r1:10487,r2:7869,r3:8670,r4:9420,r5:9921,r6:9871},
+{name:'福地',lines:['西尾線'],o:311,r1:1337,r2:1029,r3:1150,r4:1250,r5:1295,r6:1318},
+{name:'上横須賀',lines:['西尾線'],o:312,r1:1294,r2:1035,r3:1173,r4:1243,r5:1302,r6:1302},
+{name:'吉良吉田',lines:['西尾線','蒲郡線'],o:313,r1:2893,r2:2211,r3:2393,r4:2476,r5:2533,r6:2527},
+{name:'三河鳥羽',lines:['蒲郡線'],o:401,r1:362,r2:274,r3:284,r4:291,r5:327,r6:337},
+{name:'西幡豆',lines:['蒲郡線'],o:402,r1:604,r2:466,r3:478,r4:498,r5:501,r6:491},
+{name:'東幡豆',lines:['蒲郡線'],o:403,r1:382,r2:325,r3:335,r4:309,r5:318,r6:309},
+{name:'こどもの国',lines:['蒲郡線'],o:404,r1:153,r2:121,r3:132,r4:150,r5:161,r6:155},
+{name:'西浦',lines:['蒲郡線'],o:405,r1:776,r2:621,r3:639,r4:605,r5:601,r6:649},
+{name:'形原',lines:['蒲郡線'],o:406,r1:921,r2:686,r3:690,r4:750,r5:754,r6:764},
+{name:'三河鹿島',lines:['蒲郡線'],o:407,r1:646,r2:549,r3:552,r4:587,r5:653,r6:653},
+{name:'蒲郡競艇場前',lines:['蒲郡線'],o:408,r1:318,r2:246,r3:242,r4:314,r5:375,r6:365},
+{name:'蒲郡',lines:['蒲郡線'],o:409,r1:2620,r2:2066,r3:2131,r4:2220,r5:2379,r6:2401},
+{name:'碧南',lines:['三河線'],o:501,r1:4031,r2:3147,r3:3282,r4:3524,r5:3752,r6:3761},
+{name:'碧南中央',lines:['三河線'],o:502,r1:4643,r2:3664,r3:3881,r4:4064,r5:4253,r6:4357},
+{name:'新川町',lines:['三河線'],o:503,r1:1301,r2:1047,r3:1081,r4:1116,r5:1236,r6:1266},
+{name:'北新川',lines:['三河線'],o:504,r1:3246,r2:2515,r3:2700,r4:2883,r5:3029,r6:3094},
+{name:'高浜港',lines:['三河線'],o:505,r1:2596,r2:2143,r3:2284,r4:2350,r5:2524,r6:2453},
+{name:'三河高浜',lines:['三河線'],o:506,r1:4405,r2:3556,r3:3633,r4:3777,r5:3983,r6:3997},
+{name:'吉浜',lines:['三河線'],o:507,r1:3208,r2:2577,r3:2687,r4:2836,r5:2957,r6:3029},
+{name:'小垣江',lines:['三河線'],o:508,r1:3846,r2:3117,r3:3210,r4:3299,r5:3436,r6:3591},
+{name:'刈谷市',lines:['三河線'],o:509,r1:6558,r2:5561,r3:5419,r4:5095,r5:5394,r6:5569},
+{name:'刈谷',lines:['三河線'],o:510,r1:28655,r2:21571,r3:20920,r4:21471,r5:23364,r6:23973},
+{name:'重原',lines:['三河線'],o:511,r1:1862,r2:1466,r3:1557,r4:1719,r5:1913,r6:1884},
+{name:'三河知立',lines:['三河線'],o:512,r1:895,r2:755,r3:768,r4:806,r5:881,r6:2022},
+{name:'三河八橋',lines:['三河線'],o:601,r1:3391,r2:2768,r3:2933,r4:3119,r5:3314,r6:3439},
+{name:'若林',lines:['三河線'],o:602,r1:6224,r2:4935,r3:5225,r4:5558,r5:5918,r6:6035},
+{name:'竹村',lines:['三河線'],o:603,r1:3341,r2:2707,r3:2889,r4:3003,r5:3046,r6:3128},
+{name:'土橋',lines:['三河線'],o:604,r1:8443,r2:5901,r3:6093,r4:6660,r5:7208,r6:7557},
+{name:'上挙母',lines:['三河線'],o:605,r1:4792,r2:3661,r3:3569,r4:3779,r5:3879,r6:4014},
+{name:'豊田市',lines:['三河線'],o:606,r1:36470,r2:23768,r3:24088,r4:26744,r5:29224,r6:29694},
+{name:'梅坪',lines:['三河線','豊田線'],o:607,r1:6674,r2:5051,r3:5239,r4:5337,r5:5602,r6:5672},
+{name:'越戸',lines:['三河線'],o:608,r1:898,r2:722,r3:757,r4:850,r5:912,r6:973},
+{name:'平戸橋',lines:['三河線'],o:609,r1:1739,r2:1442,r3:1399,r4:1475,r5:1559,r6:1622},
+{name:'猿投',lines:['三河線'],o:610,r1:4108,r2:3017,r3:3112,r4:3307,r5:3529,r6:3659},
+{name:'上豊田',lines:['豊田線'],o:701,r1:3164,r2:2454,r3:2650,r4:2940,r5:3081,r6:3214},
+{name:'浄水',lines:['豊田線'],o:702,r1:10706,r2:7307,r3:8586,r4:9532,r5:10620,r6:11014},
+{name:'三好ヶ丘',lines:['豊田線'],o:703,r1:10060,r2:6980,r3:6996,r4:7464,r5:7585,r6:7503},
+{name:'黒笹',lines:['豊田線'],o:704,r1:3311,r2:2540,r3:2759,r4:3042,r5:3248,r6:3392},
+{name:'米野木',lines:['豊田線'],o:705,r1:6429,r2:4593,r3:4640,r4:5049,r5:5556,r6:5789},
+{name:'日進',lines:['豊田線'],o:706,r1:10422,r2:7832,r3:7933,r4:8165,r5:8658,r6:8800},
+{name:'豊田本町',lines:['常滑線'],o:801,r1:5036,r2:4255,r3:4352,r4:4585,r5:4776,r6:4807},
+{name:'道徳',lines:['常滑線'],o:802,r1:5835,r2:4909,r3:5016,r4:5412,r5:5586,r6:5634},
+{name:'大江',lines:['常滑線','築港線'],o:803,r1:5728,r2:4682,r3:4761,r4:5178,r5:5537,r6:5661},
+{name:'大同町',lines:['常滑線'],o:804,r1:13614,r2:9565,r3:10927,r4:12149,r5:12639,r6:12652},
+{name:'柴田',lines:['常滑線'],o:805,r1:4541,r2:3724,r3:3796,r4:4048,r5:4211,r6:4154},
+{name:'名和',lines:['常滑線'],o:806,r1:5706,r2:4714,r3:4806,r4:5027,r5:5283,r6:5340},
+{name:'聚楽園',lines:['常滑線'],o:807,r1:6671,r2:5591,r3:5765,r4:6153,r5:6613,r6:6686},
+{name:'新日鉄前',lines:['常滑線'],o:808,r1:2080,r2:1446,r3:1702,r4:1737,r5:1796,r6:1832},
+{name:'太田川',lines:['常滑線','河和線'],o:809,r1:20593,r2:14656,r3:16381,r4:18409,r5:19613,r6:20284},
+{name:'尾張横須賀',lines:['常滑線'],o:810,r1:5505,r2:4280,r3:4313,r4:4497,r5:4664,r6:4640},
+{name:'寺本',lines:['常滑線'],o:811,r1:3939,r2:3474,r3:3491,r4:3766,r5:3988,r6:4116},
+{name:'朝倉',lines:['常滑線'],o:812,r1:7171,r2:5393,r3:5575,r4:6022,r5:6477,r6:6522},
+{name:'古見',lines:['常滑線'],o:813,r1:3419,r2:2577,r3:2649,r4:2806,r5:2929,r6:3051},
+{name:'長浦',lines:['常滑線'],o:814,r1:1014,r2:825,r3:876,r4:931,r5:987,r6:971},
+{name:'日長',lines:['常滑線'],o:815,r1:453,r2:330,r3:353,r4:374,r5:384,r6:384},
+{name:'新舞子',lines:['常滑線'],o:816,r1:5992,r2:4613,r3:4744,r4:5172,r5:5377,r6:5405},
+{name:'大野町',lines:['常滑線'],o:817,r1:2389,r2:1871,r3:1908,r4:2000,r5:2122,r6:2190},
+{name:'西ノ口',lines:['常滑線'],o:818,r1:994,r2:814,r3:901,r4:1002,r5:1141,r6:1231},
+{name:'蒲池',lines:['常滑線'],o:819,r1:1143,r2:799,r3:755,r4:715,r5:774,r6:777},
+{name:'榎戸',lines:['常滑線'],o:820,r1:1758,r2:1083,r3:960,r4:994,r5:1100,r6:1171},
+{name:'多屋',lines:['常滑線'],o:821,r1:1252,r2:714,r3:645,r4:753,r5:919,r6:1056},
+{name:'常滑',lines:['常滑線','空港線'],o:822,r1:11715,r2:8543,r3:8880,r4:9967,r5:11105,r6:11873},
+{name:'りんくう常滑',lines:['空港線'],o:901,r1:2280,r2:1381,r3:1609,r4:2164,r5:2526,r6:2931},
+{name:'中部国際空港',lines:['空港線'],o:902,r1:29863,r2:10788,r3:11739,r4:17482,r5:23928,r6:29500},
+{name:'東名古屋港',lines:['築港線'],o:1001,r1:5386,r2:4687,r3:3743,r4:3542,r5:3758,r6:4087},
+{name:'高横須賀',lines:['河和線'],o:1101,r1:3083,r2:2681,r3:2818,r4:2890,r5:3025,r6:2868},
+{name:'加木屋中ノ池',lines:['河和線'],o:1102,r1:0,r2:0,r3:0,r4:0,r5:809,r6:927},
+{name:'南加木屋',lines:['河和線'],o:1103,r1:8439,r2:7101,r3:7143,r4:7498,r5:7817,r6:7828},
+{name:'八幡新田',lines:['河和線'],o:1104,r1:2635,r2:2210,r3:2282,r4:2355,r5:2378,r6:2375},
+{name:'巽ケ丘',lines:['河和線'],o:1105,r1:6221,r2:4881,r3:4924,r4:5078,r5:5211,r6:5291},
+{name:'白沢',lines:['河和線'],o:1106,r1:493,r2:404,r3:407,r4:422,r5:443,r6:430},
+{name:'坂部',lines:['河和線'],o:1107,r1:612,r2:483,r3:519,r4:577,r5:669,r6:657},
+{name:'阿久比',lines:['河和線'],o:1108,r1:6495,r2:5212,r3:5384,r4:5614,r5:5823,r6:5936},
+{name:'植大',lines:['河和線'],o:1109,r1:1480,r2:1206,r3:1230,r4:1268,r5:1297,r6:1290},
+{name:'半田口',lines:['河和線'],o:1110,r1:1161,r2:931,r3:1000,r4:1071,r5:1129,r6:1150},
+{name:'住吉町',lines:['河和線'],o:1111,r1:6605,r2:6078,r3:6099,r4:6244,r5:6275,r6:6543},
+{name:'知多半田',lines:['河和線'],o:1112,r1:11939,r2:9373,r3:9454,r4:9871,r5:10398,r6:10097},
+{name:'成岩',lines:['河和線'],o:1113,r1:2167,r2:1788,r3:1757,r4:1802,r5:1762,r6:1670},
+{name:'青山',lines:['河和線'],o:1114,r1:7889,r2:6105,r3:6537,r4:7012,r5:7370,r6:7534},
+{name:'上ゲ',lines:['河和線'],o:1115,r1:985,r2:793,r3:824,r4:889,r5:989,r6:1201},
+{name:'知多武豊',lines:['河和線'],o:1116,r1:6260,r2:5032,r3:5151,r4:5435,r5:5505,r6:5341},
+{name:'富貴',lines:['河和線','知多新線'],o:1117,r1:2513,r2:2156,r3:2160,r4:2113,r5:2180,r6:2183},
+{name:'河和口',lines:['河和線'],o:1118,r1:567,r2:452,r3:478,r4:505,r5:519,r6:522},
+{name:'河和',lines:['河和線'],o:1119,r1:4119,r2:3113,r3:3267,r4:3492,r5:3643,r6:3632},
+{name:'上野間',lines:['知多新線'],o:1201,r1:632,r2:510,r3:523,r4:537,r5:526,r6:526},
+{name:'美浜緑苑',lines:['知多新線'],o:1202,r1:436,r2:336,r3:319,r4:293,r5:271,r6:270},
+{name:'知多奥田',lines:['知多新線'],o:1203,r1:5559,r2:3626,r3:4446,r4:5144,r5:4789,r6:4535},
+{name:'野間',lines:['知多新線'],o:1204,r1:641,r2:500,r3:537,r4:578,r5:567,r6:561},
+{name:'内海',lines:['知多新線'],o:1205,r1:1319,r2:915,r3:959,r4:996,r5:898,r6:838},
+{name:'西笠松',lines:['竹鼻線'],o:1301,r1:1118,r2:859,r3:873,r4:907,r5:919,r6:904},
+{name:'柳津',lines:['竹鼻線'],o:1302,r1:4199,r2:3103,r3:3372,r4:3426,r5:3419,r6:3507},
+{name:'南宿',lines:['竹鼻線'],o:1303,r1:817,r2:614,r3:628,r4:657,r5:653,r6:639},
+{name:'須賀',lines:['竹鼻線'],o:1304,r1:1041,r2:830,r3:881,r4:881,r5:910,r6:896},
+{name:'不破一色',lines:['竹鼻線'],o:1305,r1:1262,r2:938,r3:1001,r4:1073,r5:1138,r6:1135},
+{name:'竹鼻',lines:['竹鼻線'],o:1306,r1:2044,r2:1608,r3:1743,r4:1878,r5:1918,r6:1932},
+{name:'羽島市役所前',lines:['竹鼻線'],o:1307,r1:1820,r2:1417,r3:1425,r4:1516,r5:1573,r6:1620},
+{name:'江吉良',lines:['竹鼻線','羽島線'],o:1308,r1:1457,r2:1237,r3:1315,r4:1381,r5:1417,r6:1392},
+{name:'新羽島',lines:['羽島線'],o:1309,r1:2694,r2:1990,r3:2236,r4:2424,r5:2555,r6:2623},
+{name:'甚目寺',lines:['津島線'],o:1401,r1:10693,r2:8878,r3:9434,r4:10021,r5:10180,r6:10268},
+{name:'七宝',lines:['津島線'],o:1402,r1:5313,r2:4390,r3:4662,r4:4987,r5:5233,r6:5222},
+{name:'木田',lines:['津島線'],o:1403,r1:7033,r2:5823,r3:6137,r4:6411,r5:6691,r6:6854},
+{name:'青塚',lines:['津島線'],o:1404,r1:3534,r2:2732,r3:2819,r4:2940,r5:3054,r6:3124},
+{name:'勝幡',lines:['津島線'],o:1405,r1:4584,r2:3641,r3:3806,r4:3991,r5:4075,r6:4135},
+{name:'藤浪',lines:['津島線'],o:1406,r1:4797,r2:4385,r3:4292,r4:4659,r5:4809,r6:4855},
+{name:'津島',lines:['津島線','尾西線'],o:1407,r1:11994,r2:9367,r3:9806,r4:10432,r5:10790,r6:10750},
+{name:'五ノ三',lines:['尾西線'],o:1501,r1:499,r2:419,r3:410,r4:423,r5:463,r6:488},
+{name:'佐屋',lines:['尾西線'],o:1502,r1:4374,r2:3505,r3:3592,r4:3620,r5:3639,r6:3584},
+{name:'日比野',lines:['尾西線'],o:1601,r1:3818,r2:3265,r3:3432,r4:3486,r5:3602,r6:3624},
+{name:'町方',lines:['尾西線'],o:1602,r1:1301,r2:1110,r3:1080,r4:1006,r5:972,r6:1003},
+{name:'六輪',lines:['尾西線'],o:1603,r1:1046,r2:847,r3:935,r4:1016,r5:997,r6:979},
+{name:'渕高',lines:['尾西線'],o:1604,r1:1699,r2:1406,r3:1346,r4:1319,r5:1353,r6:1336},
+{name:'丸渕',lines:['尾西線'],o:1605,r1:763,r2:625,r3:604,r4:624,r5:657,r6:659},
+{name:'上丸渕',lines:['尾西線'],o:1606,r1:1046,r2:868,r3:860,r4:899,r5:907,r6:870},
+{name:'森上',lines:['尾西線'],o:1607,r1:3062,r2:2507,r3:2547,r4:2590,r5:2640,r6:2669},
+{name:'山崎',lines:['尾西線'],o:1608,r1:1043,r2:807,r3:847,r4:888,r5:938,r6:922},
+{name:'玉野',lines:['尾西線'],o:1609,r1:986,r2:789,r3:769,r4:806,r5:805,r6:845},
+{name:'萩原',lines:['尾西線'],o:1610,r1:2585,r2:2136,r3:2160,r4:2196,r5:2252,r6:2182},
+{name:'二子',lines:['尾西線'],o:1611,r1:2735,r2:2266,r3:2484,r4:2634,r5:2714,r6:2751},
+{name:'苅安賀',lines:['尾西線'],o:1612,r1:959,r2:779,r3:856,r4:916,r5:930,r6:1055},
+{name:'観音寺',lines:['尾西線'],o:1613,r1:1744,r2:1442,r3:1509,r4:1650,r5:1735,r6:1714},
+{name:'西一宮',lines:['尾西線'],o:1614,r1:475,r2:427,r3:445,r4:474,r5:479,r6:480},
+{name:'開明',lines:['尾西線'],o:1615,r1:1732,r2:1465,r3:1562,r4:1742,r5:1795,r6:1824},
+{name:'奥町',lines:['尾西線'],o:1616,r1:4991,r2:4127,r3:4197,r4:4317,r5:4422,r6:4381},
+{name:'玉ノ井',lines:['尾西線'],o:1617,r1:1699,r2:1428,r3:1470,r4:1555,r5:1642,r6:1683},
+{name:'下小田井',lines:['犬山線'],o:1701,r1:3779,r2:3034,r3:3226,r4:3375,r5:3467,r6:3509},
+{name:'中小田井',lines:['犬山線'],o:1702,r1:3791,r2:3105,r3:3235,r4:3509,r5:3735,r6:3887},
+{name:'上小田井',lines:['犬山線','名古屋市交通局鶴舞線'],o:1703,r1:20709,r2:16194,r3:17071,r4:18555,r5:19233,r6:19464},
+{name:'西春',lines:['犬山線'],o:1704,r1:23983,r2:19311,r3:19864,r4:20766,r5:21627,r6:21828},
+{name:'徳重・名古屋芸大',lines:['犬山線'],o:1705,r1:10832,r2:8592,r3:9725,r4:10364,r5:10898,r6:10970},
+{name:'大山寺',lines:['犬山線'],o:1706,r1:2065,r2:1689,r3:1722,r4:1844,r5:1951,r6:2046},
+{name:'岩倉',lines:['犬山線'],o:1707,r1:24486,r2:18768,r3:19817,r4:21160,r5:22099,r6:22315},
+{name:'石仏',lines:['犬山線'],o:1708,r1:4055,r2:3433,r3:3620,r4:3845,r5:3983,r6:4111},
+{name:'布袋',lines:['犬山線'],o:1709,r1:8869,r2:6960,r3:7329,r4:7815,r5:8652,r6:9105},
+{name:'江南',lines:['犬山線'],o:1710,r1:26888,r2:21317,r3:22218,r4:23656,r5:24668,r6:24966},
+{name:'柏森',lines:['犬山線'],o:1711,r1:11229,r2:8691,r3:9323,r4:10069,r5:10676,r6:10944},
+{name:'扶桑',lines:['犬山線'],o:1712,r1:6799,r2:5472,r3:5847,r4:6285,r5:6543,r6:6687},
+{name:'木津用水',lines:['犬山線'],o:1713,r1:2169,r2:1762,r3:1865,r4:2013,r5:2186,r6:2262},
+{name:'犬山口',lines:['犬山線'],o:1714,r1:2064,r2:1560,r3:1682,r4:2020,r5:2239,r6:2282},
+{name:'犬山',lines:['犬山線','広見線','小牧線'],o:1715,r1:17532,r2:12379,r3:13243,r4:14703,r5:15444,r6:15573},
+{name:'犬山遊園',lines:['犬山線'],o:1716,r1:1473,r2:772,r3:856,r4:1137,r5:1348,r6:1471},
+{name:'新鵜沼',lines:['犬山線','各務原線'],o:1717,r1:11033,r2:7945,r3:8560,r4:9387,r5:9788,r6:9904},
+{name:'富岡前',lines:['広見線'],o:1801,r1:965,r2:774,r3:797,r4:811,r5:831,r6:829},
+{name:'善師野',lines:['広見線'],o:1802,r1:1502,r2:1299,r3:1401,r4:1481,r5:1612,r6:1612},
+{name:'西可児',lines:['広見線'],o:1803,r1:3981,r2:3003,r3:3262,r4:3500,r5:3533,r6:3463},
+{name:'可児川',lines:['広見線'],o:1804,r1:1505,r2:1083,r3:1163,r4:1255,r5:1296,r6:1259},
+{name:'日本ライン今渡',lines:['広見線'],o:1805,r1:3083,r2:2173,r3:2439,r4:2721,r5:2799,r6:2692},
+{name:'新可児',lines:['広見線'],o:1806,r1:5295,r2:3898,r3:4119,r4:4403,r5:4606,r6:4496},
+{name:'明智',lines:['広見線'],o:1807,r1:913,r2:667,r3:661,r4:701,r5:667,r6:738},
+{name:'顔戸',lines:['広見線'],o:1808,r1:179,r2:147,r3:146,r4:174,r5:170,r6:170},
+{name:'御嵩口',lines:['広見線'],o:1809,r1:265,r2:221,r3:241,r4:249,r5:257,r6:248},
+{name:'御嵩',lines:['広見線'],o:1810,r1:1281,r2:1012,r3:1047,r4:1098,r5:1156,r6:1127},
+{name:'上飯田',lines:['小牧線','名古屋市交通局上飯田線'],o:1901,r1:4267,r2:3488,r3:3626,r4:3901,r5:4085,r6:4162},
+{name:'味鋺',lines:['小牧線'],o:1902,r1:4350,r2:3616,r3:3662,r4:3794,r5:3959,r6:4029},
+{name:'味美',lines:['小牧線'],o:1903,r1:5020,r2:4150,r3:4319,r4:4602,r5:4968,r6:5180},
+{name:'春日井',lines:['小牧線'],o:1904,r1:3115,r2:2508,r3:2538,r4:2719,r5:2846,r6:2793},
+{name:'牛山',lines:['小牧線'],o:1905,r1:2472,r2:1647,r3:1682,r4:1943,r5:2096,r6:2150},
+{name:'間内',lines:['小牧線'],o:1906,r1:2773,r2:2205,r3:2352,r4:2466,r5:2595,r6:2691},
+{name:'小牧口',lines:['小牧線'],o:1907,r1:3405,r2:2795,r3:2887,r4:3155,r5:3404,r6:3468},
+{name:'小牧',lines:['小牧線'],o:1908,r1:11278,r2:9091,r3:9559,r4:10285,r5:10749,r6:11037},
+{name:'小牧原',lines:['小牧線'],o:1909,r1:3700,r2:3217,r3:3275,r4:3431,r5:3709,r6:3604},
+{name:'味岡',lines:['小牧線'],o:1910,r1:4942,r2:3943,r3:4071,r4:4449,r5:4721,r6:4830},
+{name:'田県神社前',lines:['小牧線'],o:1911,r1:4767,r2:3097,r3:3903,r4:4395,r5:4414,r6:4387},
+{name:'楽田',lines:['小牧線'],o:1912,r1:3708,r2:3046,r3:3016,r4:3160,r5:3248,r6:3316},
+{name:'羽黒',lines:['小牧線'],o:1913,r1:3456,r2:2778,r3:2942,r4:3180,r5:3272,r6:3351},
+{name:'田神',lines:['各務原線'],o:2001,r1:1803,r2:1478,r3:1504,r4:1545,r5:1524,r6:1515},
+{name:'細畑',lines:['各務原線'],o:2002,r1:1812,r2:1504,r3:1521,r4:1546,r5:1688,r6:1674},
+{name:'切通',lines:['各務原線'],o:2003,r1:1628,r2:1302,r3:1386,r4:1498,r5:1518,r6:1503},
+{name:'手力',lines:['各務原線'],o:2004,r1:1619,r2:1302,r3:1436,r4:1492,r5:1505,r6:1549},
+{name:'高田橋',lines:['各務原線'],o:2005,r1:890,r2:718,r3:768,r4:807,r5:872,r6:935},
+{name:'新加納',lines:['各務原線'],o:2006,r1:1547,r2:1327,r3:1417,r4:1485,r5:1522,r6:1522},
+{name:'新那加',lines:['各務原線'],o:2007,r1:3194,r2:2587,r3:2711,r4:2906,r5:2836,r6:2750},
+{name:'市民公園前',lines:['各務原線'],o:2008,r1:439,r2:314,r3:341,r4:424,r5:516,r6:589},
+{name:'各務原市役所前',lines:['各務原線'],o:2009,r1:3917,r2:2901,r3:3123,r4:3351,r5:3372,r6:3408},
+{name:'六軒',lines:['各務原線'],o:2010,r1:2568,r2:1968,r3:2048,r4:2216,r5:2382,r6:2380},
+{name:'三柿野',lines:['各務原線'],o:2011,r1:5124,r2:4531,r3:4619,r4:4860,r5:5276,r6:5559},
+{name:'二十軒',lines:['各務原線'],o:2012,r1:1031,r2:828,r3:865,r4:892,r5:998,r6:1160},
+{name:'名電各務原',lines:['各務原線'],o:2013,r1:3403,r2:2715,r3:2869,r4:3121,r5:3232,r6:3228},
+{name:'苧ケ瀬',lines:['各務原線'],o:2014,r1:838,r2:669,r3:716,r4:778,r5:843,r6:895},
+{name:'羽場',lines:['各務原線'],o:2015,r1:1058,r2:837,r3:899,r4:972,r5:1028,r6:1031},
+{name:'鵜沼宿',lines:['各務原線'],o:2016,r1:1009,r2:827,r3:856,r4:915,r5:1043,r6:1086},
+{name:'栄町',lines:['瀬戸線'],o:2101,r1:42090,r2:32008,r3:33857,r4:36726,r5:38642,r6:39359},
+{name:'東大手',lines:['瀬戸線'],o:2102,r1:4115,r2:3705,r3:3989,r4:4319,r5:4415,r6:4449},
+{name:'清水',lines:['瀬戸線'],o:2103,r1:2464,r2:2139,r3:2279,r4:2548,r5:2686,r6:2850},
+{name:'尼ケ坂',lines:['瀬戸線'],o:2104,r1:3839,r2:3498,r3:3562,r4:3784,r5:3981,r6:4244},
+{name:'森下',lines:['瀬戸線'],o:2105,r1:2867,r2:2429,r3:2572,r4:2859,r5:3086,r6:3192},
+{name:'大曽根',lines:['瀬戸線'],o:2106,r1:34943,r2:26603,r3:29345,r4:31958,r5:33184,r6:33348},
+{name:'矢田',lines:['瀬戸線'],o:2107,r1:1392,r2:1132,r3:1206,r4:1436,r5:1512,r6:1539},
+{name:'守山自衛隊前',lines:['瀬戸線'],o:2108,r1:2648,r2:2178,r3:2262,r4:2613,r5:2777,r6:2893},
+{name:'瓢箪山',lines:['瀬戸線'],o:2109,r1:4607,r2:3837,r3:3921,r4:4303,r5:4594,r6:4716},
+{name:'小幡',lines:['瀬戸線'],o:2110,r1:13381,r2:11054,r3:11458,r4:12143,r5:12552,r6:12437},
+{name:'喜多山',lines:['瀬戸線'],o:2111,r1:6322,r2:5141,r3:5346,r4:5801,r5:5999,r6:6058},
+{name:'大森･金城学院前',lines:['瀬戸線'],o:2112,r1:12690,r2:7782,r3:10242,r4:11451,r5:11698,r6:11768},
+{name:'印場',lines:['瀬戸線'],o:2113,r1:5526,r2:4615,r3:4816,r4:5026,r5:5226,r6:5366},
+{name:'旭前',lines:['瀬戸線'],o:2114,r1:6281,r2:5338,r3:5592,r4:5966,r5:6406,r6:6479},
+{name:'尾張旭',lines:['瀬戸線'],o:2115,r1:7979,r2:6315,r3:6748,r4:7098,r5:7471,r6:7741},
+{name:'三郷',lines:['瀬戸線'],o:2116,r1:9896,r2:7854,r3:8088,r4:8622,r5:8965,r6:9131},
+{name:'水野',lines:['瀬戸線'],o:2117,r1:5115,r2:4212,r3:4418,r4:4707,r5:5027,r6:5064},
+{name:'新瀬戸',lines:['瀬戸線'],o:2118,r1:10893,r2:8499,r3:8934,r4:9634,r5:9976,r6:9907},
+{name:'瀬戸市役所前',lines:['瀬戸線'],o:2119,r1:2879,r2:2487,r3:2581,r4:2743,r5:2852,r6:2970},
+{name:'尾張瀬戸',lines:['瀬戸線'],o:2120,r1:8541,r2:6589,r3:6840,r4:7424,r5:7650,r6:7854},
+];
+
+const allLines=[...new Set(RAW.flatMap(d=>d.lines))].sort();
+const selEl=document.getElementById('lineFilter');
+allLines.forEach(l=>{const o=document.createElement('option');o.value=l;o.textContent=l;selEl.appendChild(o);});
+
+const COLORS=['#185FA5','#1D9E75','#D85A30','#7F77DD','#BA7517','#993556','#3B6D11','#0F6E56'];
+const YEARS=['R1','R2','R3','R4','R5','R6'];
+const KEYS=['r1','r2','r3','r4','r5','r6'];
+let selected=[],page=1;
+const PER=20;
+function fmt(n){return n>0?n.toLocaleString():'-';}
+
+function getFiltered(){
+  const q=document.getElementById('search').value.trim().toLowerCase();
+  const line=document.getElementById('lineFilter').value;
+  const sort=document.getElementById('sortBy').value;
+  let f=RAW.filter(d=>(!q||d.name.includes(q))&&(!line||d.lines.includes(line)));
+  if(sort==='order')f.sort((a,b)=>a.o-b.o);
+  else if(sort==='r6')f.sort((a,b)=>b.r6-a.r6);
+  else f.sort((a,b)=>a.name.localeCompare(b.name,'ja'));
+  return f;
+}
+
+let chartInst=null;
+function updateChart(){
+  const ctx=document.getElementById('compChart').getContext('2d');
+  if(chartInst)chartInst.destroy();
+  const dlBtn=document.getElementById('dlBtn');
+  if(!selected.length){
+    document.getElementById('legendBox').innerHTML='';
+    dlBtn.disabled=true;
+    return;
+  }
+  dlBtn.disabled=false;
+  chartInst=new Chart(ctx,{
+    type:'line',
+    data:{labels:YEARS,datasets:selected.map((s,i)=>({
+      label:s.name,data:KEYS.map(k=>s[k]||null),
+      borderColor:COLORS[i%COLORS.length],
+      backgroundColor:COLORS[i%COLORS.length]+'33',
+      borderWidth:2,pointRadius:4,tension:0,spanGaps:true
+    }))},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{y:{ticks:{callback:v=>v.toLocaleString()}}}}
+  });
+  document.getElementById('legendBox').innerHTML=
+    selected.map((s,i)=>`<span><span class="legend-dot" style="background:${COLORS[i%COLORS.length]}"></span>${s.name}</span>`).join('');
+}
+
+function clearSelection(){
+  selected=[];
+  document.querySelectorAll('.station-row.selected').forEach(r=>r.classList.remove('selected'));
+  updateChart();
+}
+
+function downloadCSV(){
+  if(!selected.length)return;
+  const BOM='\uFEFF';
+  const header=['駅名','路線','R1','R2','R3','R4','R5','R6'];
+  const rows=selected.map(s=>[s.name,s.lines.join('／'),s.r1||'',s.r2||'',s.r3||'',s.r4||'',s.r5||'',s.r6||'']);
+  const csv=BOM+[header,...rows].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='meitetsu_ridership.csv';a.click();
+  URL.revokeObjectURL(url);
+}
+
+function render(){
+  const filtered=getFiltered();
+  const maxR6=filtered.length?Math.max(...filtered.map(d=>d.r6)):1;
+  const pages=Math.ceil(filtered.length/PER);
+  if(page>pages)page=Math.max(1,pages);
+  const slice=filtered.slice((page-1)*PER,page*PER);
+  const list=document.getElementById('stationList');
+  list.innerHTML='';
+  if(!slice.length){list.innerHTML='<div class="no-results">該当する駅が見つかりません</div>';}
+  else{
+    slice.forEach(d=>{
+      const isSel=selected.some(s=>s.name===d.name);
+      const row=document.createElement('div');
+      row.className='station-row'+(isSel?' selected':'');
+      row.innerHTML=`<div><div class="station-name">${d.name}</div><div class="station-line">${d.lines.map(l=>`<span class="line-badge">${l}</span>`).join('')}</div><div class="bar-wrap"><div class="bar" style="width:${Math.round(d.r6/maxR6*100)}%"></div></div></div><div class="num">${fmt(d.r1)}</div><div class="num">${fmt(d.r2)}</div><div class="num">${fmt(d.r3)}</div><div class="num">${fmt(d.r4)}</div><div class="num">${fmt(d.r5)}</div><div class="num">${fmt(d.r6)}</div>`;
+      row.addEventListener('click',()=>{
+        const idx=selected.findIndex(s=>s.name===d.name);
+        if(idx>=0){selected.splice(idx,1);row.classList.remove('selected');}
+        else if(selected.length<8){selected.push(d);row.classList.add('selected');}
+        updateChart();
+      });
+      list.appendChild(row);
+    });
+  }
+  document.getElementById('pageInfo').textContent=`${page} / ${pages||1} ページ（${filtered.length}駅）`;
+  document.getElementById('prevBtn').disabled=page<=1;
+  document.getElementById('nextBtn').disabled=page>=pages;
+}
+function changePage(d){page+=d;render();}
+['search','lineFilter','sortBy'].forEach(id=>{
+  document.getElementById(id).addEventListener('input',()=>{page=1;render();});
+});
+render();
+</script>
+</body>
+</html>
