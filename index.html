@@ -77,7 +77,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
     </div>
   </div>
   <div class="legend" id="legendBox"></div>
-  <div style="position:relative;width:100%;height:260px">
+  <div style="position:relative;width:100%;height:300px">
     <canvas id="compChart"></canvas>
   </div>
 </div>
@@ -102,6 +102,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 
 <script>
 const RAW=[
+{name:'豊橋',lines:['名古屋本線'],o:101,r1:35285,r2:24032,r3:28283,r4:31273,r5:33320,r6:32673},
 {name:'伊奈',lines:['名古屋本線'],o:102,r1:3354,r2:2591,r3:2783,r4:2984,r5:3180,r6:3127},
 {name:'小田渕',lines:['名古屋本線'],o:103,r1:546,r2:403,r3:477,r4:520,r5:531,r6:537},
 {name:'国府',lines:['名古屋本線','豊川線'],o:104,r1:10321,r2:7795,r3:8386,r4:9034,r5:9607,r6:9668},
@@ -404,24 +405,74 @@ function updateChart(){
   const ctx=document.getElementById('compChart').getContext('2d');
   if(chartInst)chartInst.destroy();
   const dlBtn=document.getElementById('dlBtn');
-  if(!selected.length){
-    document.getElementById('legendBox').innerHTML='';
-    dlBtn.disabled=true;
-    return;
+  dlBtn.disabled=!selected.length;
+
+  // Y軸最大値：未選択時は50000固定、選択時はデータ最大値の1.1倍を切り上げ
+  let yMax=50000;
+  if(selected.length){
+    const dataMax=Math.max(...selected.flatMap(s=>KEYS.map(k=>s[k]||0)));
+    yMax=Math.ceil(dataMax*1.1/1000)*1000;
   }
-  dlBtn.disabled=false;
+
+  const datasets=selected.length
+    ? selected.map((s,i)=>({
+        label:s.name,
+        data:KEYS.map(k=>s[k]||null),
+        borderColor:COLORS[i%COLORS.length],
+        backgroundColor:COLORS[i%COLORS.length]+'22',
+        borderWidth:2,pointRadius:5,pointHoverRadius:7,
+        tension:0,spanGaps:true
+      }))
+    : [];  // 未選択時は空データセット（グラフ枠のみ表示）
+
   chartInst=new Chart(ctx,{
     type:'line',
-    data:{labels:YEARS,datasets:selected.map((s,i)=>({
-      label:s.name,data:KEYS.map(k=>s[k]||null),
-      borderColor:COLORS[i%COLORS.length],
-      backgroundColor:COLORS[i%COLORS.length]+'33',
-      borderWidth:2,pointRadius:4,tension:0,spanGaps:true
-    }))},
-    options:{responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{display:false}},
-      scales:{y:{ticks:{callback:v=>v.toLocaleString()}}}}
+    data:{labels:YEARS,datasets},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{
+        legend:{display:false},
+        datalabels:{
+          display:true,
+          align:'top',
+          anchor:'end',
+          offset:2,
+          font:{size:10,weight:'bold'},
+          color:(ctx)=>COLORS[ctx.datasetIndex%COLORS.length],
+          formatter:(v)=>v!=null?v.toLocaleString():''
+        }
+      },
+      scales:{
+        y:{
+          min:0,
+          max:yMax,
+          ticks:{callback:v=>v.toLocaleString()}
+        }
+      }
+    },
+    plugins:[{
+      // インラインでdatalabelsを実装（外部プラグイン不要）
+      id:'customLabels',
+      afterDatasetsDraw(chart){
+        const {ctx,data}=chart;
+        data.datasets.forEach((ds,di)=>{
+          const meta=chart.getDatasetMeta(di);
+          meta.data.forEach((point,pi)=>{
+            const val=ds.data[pi];
+            if(val==null)return;
+            ctx.save();
+            ctx.font='bold 10px sans-serif';
+            ctx.fillStyle=ds.borderColor;
+            ctx.textAlign='center';
+            ctx.textBaseline='bottom';
+            ctx.fillText(val.toLocaleString(),point.x,point.y-6);
+            ctx.restore();
+          });
+        });
+      }
+    }]
   });
+
   document.getElementById('legendBox').innerHTML=
     selected.map((s,i)=>`<span><span class="legend-dot" style="background:${COLORS[i%COLORS.length]}"></span>${s.name}</span>`).join('');
 }
@@ -477,6 +528,7 @@ function changePage(d){page+=d;render();}
   document.getElementById(id).addEventListener('input',()=>{page=1;render();});
 });
 render();
+updateChart(); // 初期表示：未選択状態でグラフ枠を表示
 </script>
 </body>
 </html>
