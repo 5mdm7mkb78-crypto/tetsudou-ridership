@@ -430,17 +430,11 @@ function updateChart(){
     data:{labels:YEARS,datasets},
     options:{
       responsive:true,maintainAspectRatio:false,
+      layout:{
+        padding:{top:20,left:30,right:30,bottom:0}
+      },
       plugins:{
-        legend:{display:false},
-        datalabels:{
-          display:true,
-          align:'top',
-          anchor:'end',
-          offset:2,
-          font:{size:10,weight:'bold'},
-          color:(ctx)=>COLORS[ctx.datasetIndex%COLORS.length],
-          formatter:(v)=>v!=null?v.toLocaleString():''
-        }
+        legend:{display:false}
       },
       scales:{
         y:{
@@ -451,21 +445,31 @@ function updateChart(){
       }
     },
     plugins:[{
-      // インラインでdatalabelsを実装（外部プラグイン不要）
       id:'customLabels',
       afterDatasetsDraw(chart){
-        const {ctx,data}=chart;
+        const {ctx,data,chartArea}=chart;
+        const lastIdx=YEARS.length-1;
         data.datasets.forEach((ds,di)=>{
           const meta=chart.getDatasetMeta(di);
           meta.data.forEach((point,pi)=>{
             const val=ds.data[pi];
             if(val==null)return;
+            const label=val.toLocaleString();
             ctx.save();
             ctx.font='bold 10px sans-serif';
             ctx.fillStyle=ds.borderColor;
-            ctx.textAlign='center';
             ctx.textBaseline='bottom';
-            ctx.fillText(val.toLocaleString(),point.x,point.y-6);
+            // 左端は左揃え、右端は右揃え、それ以外は中央揃え
+            if(pi===0){
+              ctx.textAlign='left';
+              ctx.fillText(label,point.x,point.y-6);
+            } else if(pi===lastIdx){
+              ctx.textAlign='right';
+              ctx.fillText(label,point.x,point.y-6);
+            } else {
+              ctx.textAlign='center';
+              ctx.fillText(label,point.x,point.y-6);
+            }
             ctx.restore();
           });
         });
